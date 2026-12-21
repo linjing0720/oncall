@@ -65,6 +65,17 @@
   .foot { margin-top: 24px; font-size: 12px; color: var(--muted); }
   .link { background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; font-size: 12px; }
 
+  .mybox { background: var(--mine-bg); border: 1px solid #b7e4cf; border-radius: 12px; padding: 14px 16px; margin: 4px 0 14px; }
+  .mybox h3 { margin: 0 0 8px; font-size: 15px; color: var(--mine); }
+  .mybox .progress { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .mybox .progress b.need { color: var(--open); }
+  .mydates { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mydate { background: #fff; border: 1px solid #b7e4cf; border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+  .mydate small { color: var(--muted); margin-left: 6px; }
+  .chip.short { border-color: #f5c9a8; color: var(--open); }
+  .admin-badge { display: inline-block; font-size: 12px; background: #fff4d6; color: #8a5a00; border: 1px solid #f0d58c; border-radius: 6px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; }
+  .assign { width: auto; padding: 6px 8px; font-size: 13px; margin-left: 6px; border: 1px solid #f0d58c; background: #fffbea; border-radius: 8px; }
+  .toggles { display: flex; gap: 14px; flex-wrap: wrap; }
   @media (max-width: 560px) {
     .row { grid-template-columns: 70px 1fr; }
     .act { grid-column: 1 / -1; text-align: left; }
@@ -79,7 +90,7 @@
     <h2>駐場待命排班表</h2>
     <p class="sub" style="margin-top:0">請輸入你的英文名字和團隊通關密碼</p>
     <form id="gateForm">
-      <input type="text" id="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="英文名字，例如 jing" style="margin-bottom:10px">
+      <input type="text" id="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="英文名字" style="margin-bottom:10px">
       <input type="password" id="code" autocomplete="current-password" placeholder="通關密碼">
       <div style="margin-top:12px"><button class="btn" id="gateBtn" type="submit">進入</button></div>
       <div class="err" id="gateErr"></div>
@@ -94,10 +105,19 @@
     <div class="bar">
       <div class="who">
         <label>目前登入</label>
-        <div id="meName" style="font-size:17px;font-weight:600"></div>
+        <div style="font-size:17px;font-weight:600"><span id="meName"></span><span id="adminBadge" class="admin-badge hidden">主管</span></div>
       </div>
-      <label class="toggle"><input type="checkbox" id="onlyOpen"> 只看未認領</label>
+      <div class="toggles">
+        <label class="toggle"><input type="checkbox" id="onlyMine"> 只看我的</label>
+        <label class="toggle"><input type="checkbox" id="onlyOpen"> 只看未認領</label>
+      </div>
       <button class="btn ghost" id="refresh" type="button">重新整理</button>
+    </div>
+
+    <div class="mybox">
+      <h3>我的待命日</h3>
+      <div class="progress" id="myProgress"></div>
+      <div class="mydates" id="myDates"></div>
     </div>
 
     <div class="stats">
@@ -121,7 +141,7 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbx_qFfq0DCmPZcjYGQpO4F_s_DvhmgKnIz8KUZA9wOjDzY14qyCoY_FIUBTihKYHXSp/exec';
 
 const LS_CODE = 'oncall_code', LS_LOGIN = 'oncall_login';
-let state = { rows: [], engineers: [], maxPerPerson: 0, title: '', me: '' };
+let state = { rows: [], engineers: [], maxPerPerson: 0, minPerPerson: 0, title: '', me: '', isAdmin: false };
 let busy = false, timer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -186,7 +206,9 @@ async function refresh(silent) {
 
 function apply(data) {
   state = { rows: data.rows || [], engineers: data.engineers || [], maxPerPerson: data.maxPerPerson || 0,
-            title: data.title || '', me: data.me || state.me };
+            minPerPerson: data.minPerPerson || 0, title: data.title || '', me: data.me || state.me,
+            isAdmin: data.isAdmin != null ? !!data.isAdmin : state.isAdmin };
+  $('adminBadge').classList.toggle('hidden', !state.isAdmin);
   if (state.title) { $('title').textContent = state.title; document.title = state.title; }
   $('meName').textContent = state.me;
   render();
@@ -194,6 +216,7 @@ function apply(data) {
 }
 
 $('onlyOpen').addEventListener('change', render);
+$('onlyMine').addEventListener('change', render);
 $('refresh').addEventListener('click', () => refresh(false));
 
 /* ---- 畫面 ---- */
@@ -209,8 +232,9 @@ function weekLabel(dateStr) {
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 function render() {
-  const me = state.me, onlyOpen = $('onlyOpen').checked;
+  const me = state.me, onlyOpen = $('onlyOpen').checked, onlyMine = $('onlyMine').checked;
   const rows = state.rows;
+  renderMine();
   $('sTotal').textContent = rows.length;
   $('sOpen').textContent = rows.filter(r => !r.engineer).length;
   $('sMine').textContent = me ? rows.filter(r => r.engineer === me).length : 0;
@@ -218,13 +242,14 @@ function render() {
   const chips = $('chips'); chips.textContent = '';
   state.engineers.forEach(n => {
     const c = rows.filter(r => r.engineer === n).length;
-    chips.appendChild(el('span', 'chip' + (n === me ? ' me' : ''), n + '　' + c + ' 天'));
+    const short = state.minPerPerson > 0 && c < state.minPerPerson;
+    chips.appendChild(el('span', 'chip' + (n === me ? ' me' : '') + (short ? ' short' : ''), n + '　' + c + ' 天'));
   });
 
   const list = $('list'); list.textContent = '';
   let lastWeek = '';
-  const shown = rows.filter(r => !onlyOpen || !r.engineer);
-  if (!shown.length) list.appendChild(el('div', 'card', onlyOpen ? '全部都認領完了 🎉' : '目前沒有班次'));
+  const shown = rows.filter(r => (!onlyOpen || !r.engineer) && (!onlyMine || r.engineer === me));
+  if (!shown.length) list.appendChild(el('div', 'card', onlyMine ? '你目前還沒有認領任何一天' : onlyOpen ? '全部都認領完了 🎉' : '目前沒有班次'));
 
   shown.forEach(r => {
     const wk = weekLabel(r.date);
@@ -261,9 +286,53 @@ function render() {
     } else {
       act.appendChild(el('span', 'who-tag', r.engineer));
     }
+    if (state.isAdmin) act.appendChild(assignSelect(r));
     row.appendChild(act);
     list.appendChild(row);
   });
+}
+
+function shortDate(r) { return r.date.slice(5).replace(/^0/, '').replace('/0', '/') + '（' + r.weekday + '）'; }
+
+function renderMine() {
+  const me = state.me, mine = state.rows.filter(r => r.engineer === me);
+  const min = state.minPerPerson, max = state.maxPerPerson;
+  const p = $('myProgress'); p.textContent = '';
+  p.appendChild(document.createTextNode('已認領 ' + mine.length + ' 天'));
+  if (min > 0) {
+    const need = min - mine.length;
+    p.appendChild(document.createTextNode('　·　每人需認領 ' + min + ' 天'));
+    if (need > 0) { p.appendChild(document.createTextNode('　·　')); p.appendChild(el('b', 'need', '還差 ' + need + ' 天')); }
+    else p.appendChild(document.createTextNode('　·　已達標 ✓'));
+  }
+  if (max > 0) p.appendChild(document.createTextNode('　·　上限 ' + max + ' 天'));
+  const box = $('myDates'); box.textContent = '';
+  if (!mine.length) { box.appendChild(el('span', null, '還沒有認領，請從下方選擇日期。')); return; }
+  mine.forEach(r => {
+    const d = el('span', 'mydate', shortDate(r));
+    d.appendChild(el('small', null, r.time + '　' + r.consultant));
+    box.appendChild(d);
+  });
+}
+
+function assignSelect(r) {
+  const sel = el('select', 'assign'); sel.title = '主管調整';
+  const first = el('option', null, '調整…'); first.value = '__'; sel.appendChild(first);
+  state.engineers.forEach(n => { if (n !== r.engineer) { const o = el('option', null, '改給 ' + n); o.value = n; sel.appendChild(o); } });
+  if (r.engineer) { const o = el('option', null, '清空這天'); o.value = ''; sel.appendChild(o); }
+  sel.addEventListener('change', async () => {
+    const target = sel.value; if (target === '__') return;
+    const msg = target ? shortDate(r) + ' 改由 ' + target + ' 待命？' : shortDate(r) + ' 清空，改回未認領？';
+    if (!confirm(msg)) { sel.value = '__'; return; }
+    busy = true; sel.disabled = true;
+    try {
+      const data = await api(Object.assign({ action: 'assign', id: r.id, target }, cred()));
+      if (!data.ok) { toast(data.error || '失敗了'); await refresh(true); return; }
+      apply(data); toast('已調整 ' + shortDate(r));
+    } catch (err) { toast(err.message); render(); }
+    finally { busy = false; }
+  });
+  return sel;
 }
 
 async function doAction(action, r, btn) {
