@@ -24,7 +24,7 @@
   #gate { max-width: 380px; margin: 60px auto; }
   #gate h2 { margin: 0 0 12px; font-size: 18px; }
   input, select, button { font: inherit; }
-  input[type=password], select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  input[type=password], input[type=text], select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .btn { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--primary); background: var(--primary); color: #fff; cursor: pointer; white-space: nowrap; }
   .btn:disabled { opacity: .5; cursor: default; }
   .btn.ghost { background: #fff; color: var(--primary); }
@@ -77,8 +77,9 @@
   <!-- 登入 -->
   <div id="gate" class="card">
     <h2>駐場待命排班表</h2>
-    <p class="sub" style="margin-top:0">請輸入團隊通關密碼</p>
+    <p class="sub" style="margin-top:0">請輸入你的英文名字和團隊通關密碼</p>
     <form id="gateForm">
+      <input type="text" id="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="英文名字，例如 jing" style="margin-bottom:10px">
       <input type="password" id="code" autocomplete="current-password" placeholder="通關密碼">
       <div style="margin-top:12px"><button class="btn" id="gateBtn" type="submit">進入</button></div>
       <div class="err" id="gateErr"></div>
@@ -92,8 +93,8 @@
 
     <div class="bar">
       <div class="who">
-        <label for="me">我是</label>
-        <select id="me"><option value="">— 請選擇你的名字 —</option></select>
+        <label>目前登入</label>
+        <div id="meName" style="font-size:17px;font-weight:600"></div>
       </div>
       <label class="toggle"><input type="checkbox" id="onlyOpen"> 只看未認領</label>
       <button class="btn ghost" id="refresh" type="button">重新整理</button>
@@ -119,13 +120,14 @@
 // ★ 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
 const API_URL = 'PASTE_YOUR_APPS_SCRIPT_URL_HERE';
 
-const LS_CODE = 'oncall_code', LS_NAME = 'oncall_name';
-let state = { rows: [], engineers: [], maxPerPerson: 0, title: '' };
-let busy = false;
+const LS_CODE = 'oncall_code', LS_LOGIN = 'oncall_login';
+let state = { rows: [], engineers: [], maxPerPerson: 0, title: '', me: '' };
+let busy = false, timer = null;
 
 const $ = (id) => document.getElementById(id);
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function cred() { return { code: load(LS_CODE), login: load(LS_LOGIN) }; }
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -141,53 +143,55 @@ async function api(payload) {
 /* ---- 登入 ---- */
 $('gateForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const login = $('login').value.trim().toLowerCase();
   const code = $('code').value.trim();
-  if (!code) return;
+  if (!login) { $('gateErr').textContent = '請輸入英文名字'; return; }
+  if (!code) { $('gateErr').textContent = '請輸入通關密碼'; return; }
   $('gateBtn').disabled = true; $('gateErr').textContent = '';
   try {
-    const data = await api({ action: 'list', code });
-    if (!data.ok) { $('gateErr').textContent = data.error || '密碼錯誤'; return; }
-    store(LS_CODE, code);
+    const data = await api({ action: 'list', code, login });
+    if (!data.ok) { $('gateErr').textContent = data.error || '登入失敗'; return; }
+    store(LS_CODE, code); store(LS_LOGIN, login);
     enter(data);
   } catch (err) {
-    $('gateErr').textContent = err.message;
+    $('gateErr').textContent = err.message === 'Failed to fetch' ? '連線失敗，請確認網路或稍後再試' : err.message;
   } finally { $('gateBtn').disabled = false; }
 });
 
-$('logout').addEventListener('click', () => { store(LS_CODE, null); location.reload(); });
+$('logout').addEventListener('click', () => { store(LS_CODE, null); store(LS_LOGIN, null); location.reload(); });
 
 function enter(data) {
   $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
   apply(data);
-  setInterval(() => { if (!document.hidden && !busy) refresh(true); }, 60000);
+  if (!timer) timer = setInterval(() => { if (!document.hidden && !busy) refresh(true); }, 60000);
+}
+
+function backToGate(msg) {
+  store(LS_CODE, null);
+  $('app').classList.add('hidden'); $('gate').classList.remove('hidden');
+  $('login').value = load(LS_LOGIN);
+  $('gateErr').textContent = msg || '';
 }
 
 /* ---- 資料 ---- */
 async function refresh(silent) {
   try {
-    const data = await api({ action: 'list', code: load(LS_CODE) });
-    if (!data.ok) { if (/通關碼/.test(data.error)) { store(LS_CODE, null); location.reload(); } else toast(data.error); return; }
+    const data = await api(Object.assign({ action: 'list' }, cred()));
+    if (!data.ok) { if (/通關碼|英文名字/.test(data.error)) backToGate(data.error); else toast(data.error); return; }
     apply(data);
     if (!silent) toast('已更新');
   } catch (err) { if (!silent) toast(err.message); }
 }
 
 function apply(data) {
-  state = { rows: data.rows || [], engineers: data.engineers || [], maxPerPerson: data.maxPerPerson || 0, title: data.title || '' };
+  state = { rows: data.rows || [], engineers: data.engineers || [], maxPerPerson: data.maxPerPerson || 0,
+            title: data.title || '', me: data.me || state.me };
   if (state.title) { $('title').textContent = state.title; document.title = state.title; }
-  fillNames();
+  $('meName').textContent = state.me;
   render();
   $('updated').textContent = '最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
 }
 
-function fillNames() {
-  const sel = $('me'), saved = sel.value || load(LS_NAME);
-  while (sel.options.length > 1) sel.remove(1);
-  state.engineers.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
-  if (state.engineers.includes(saved)) sel.value = saved;
-}
-
-$('me').addEventListener('change', () => { store(LS_NAME, $('me').value); render(); });
 $('onlyOpen').addEventListener('change', render);
 $('refresh').addEventListener('click', () => refresh(false));
 
@@ -204,14 +208,12 @@ function weekLabel(dateStr) {
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 function render() {
-  const me = $('me').value, onlyOpen = $('onlyOpen').checked;
+  const me = state.me, onlyOpen = $('onlyOpen').checked;
   const rows = state.rows;
-  const open = rows.filter(r => !r.engineer).length;
   $('sTotal').textContent = rows.length;
-  $('sOpen').textContent = open;
+  $('sOpen').textContent = rows.filter(r => !r.engineer).length;
   $('sMine').textContent = me ? rows.filter(r => r.engineer === me).length : 0;
 
-  // 每人認領天數
   const chips = $('chips'); chips.textContent = '';
   state.engineers.forEach(n => {
     const c = rows.filter(r => r.engineer === n).length;
@@ -245,12 +247,10 @@ function render() {
     if (!r.engineer) {
       act.appendChild(el('span', 'open-tag', '尚未認領'));
       const b = el('button', 'btn', '認領'); b.type = 'button';
-      b.disabled = !me;
-      b.title = me ? '' : '請先在上方選擇你的名字';
       b.addEventListener('click', () => doAction('claim', r, b));
       act.appendChild(b);
     } else if (isMine) {
-      act.appendChild(el('span', 'who-tag', '我（' + r.engineer + '）'));
+      act.appendChild(el('span', 'who-tag', '我'));
       act.appendChild(document.createTextNode(' '));
       const b = el('button', 'btn danger', '取消'); b.type = 'button';
       b.addEventListener('click', () => {
@@ -266,11 +266,9 @@ function render() {
 }
 
 async function doAction(action, r, btn) {
-  const me = $('me').value;
-  if (!me) { toast('請先選擇你的名字'); return; }
   busy = true; btn.disabled = true; btn.textContent = '處理中…';
   try {
-    const data = await api({ action, id: r.id, name: me, code: load(LS_CODE) });
+    const data = await api(Object.assign({ action, id: r.id }, cred()));
     if (!data.ok) { toast(data.error || '失敗了'); await refresh(true); return; }
     apply(data);
     toast(action === 'claim' ? '已認領 ' + r.date : '已取消 ' + r.date);
@@ -281,12 +279,13 @@ async function doAction(action, r, btn) {
 
 /* ---- 啟動 ---- */
 (async function init() {
-  if (API_URL.startsWith('PASTE_')) { $('gateErr').textContent = '還沒設定 API_URL，請看 README 第 3 步'; return; }
-  const code = load(LS_CODE);
-  if (!code) return;
+  $('login').value = load(LS_LOGIN);
+  if (API_URL.startsWith('PASTE_')) { $('gateErr').textContent = '還沒設定 API_URL'; return; }
+  const c = cred();
+  if (!c.code || !c.login) return;
   try {
-    const data = await api({ action: 'list', code });
-    if (data.ok) enter(data); else store(LS_CODE, null);
+    const data = await api(Object.assign({ action: 'list' }, c));
+    if (data.ok) enter(data); else backToGate(data.error);
   } catch (err) { $('gateErr').textContent = err.message; }
 })();
 </script>
