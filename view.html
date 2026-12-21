@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>駐場待命班表（顧問查看）</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1f2430; --muted:#6b7280; --line:#e5e7eb; --primary:#2f5bd3; --primary-weak:#e8eefc; --open:#c2410c; --open-bg:#fff1e8; --today:#fffbea; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif; background:var(--bg); color:var(--text); font-size:15px; line-height:1.5; }
+  .wrap { max-width:860px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:4px 0; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .hidden { display:none !important; }
+  #gate { max-width:360px; margin:60px auto; }
+  #gate h2 { margin:0 0 12px; font-size:18px; }
+  input { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+  .btn { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--primary); background:var(--primary); color:#fff; cursor:pointer; }
+  .btn.ghost { background:#fff; color:var(--primary); }
+  .err { color:#b91c1c; font-size:13px; min-height:20px; margin-top:8px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+  .chip { font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; background:#fff; border:1px solid var(--line); color:var(--muted); cursor:pointer; }
+  .chip.on { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .spacer { flex:1; }
+  .week { margin:18px 0 6px; font-size:13px; color:var(--muted); font-weight:600; }
+  .row { display:grid; grid-template-columns:92px 1fr 150px; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:8px; }
+  .row.today { background:var(--today); border-color:#f0d58c; }
+  .d b { font-size:17px; display:block; }
+  .d span { font-size:12px; color:var(--muted); }
+  .c { font-weight:600; }
+  .m { font-size:13px; color:var(--muted); }
+  .eng { text-align:right; }
+  .eng .lbl { font-size:12px; color:var(--muted); display:block; }
+  .eng .name { font-size:17px; font-weight:700; color:var(--primary); }
+  .eng .tbd { font-size:15px; font-weight:600; color:var(--open); }
+  .foot { margin-top:24px; font-size:12px; color:var(--muted); }
+  .link { background:none; border:none; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:12px; }
+  @media (max-width:560px) { .row { grid-template-columns:70px 1fr; } .eng { grid-column:1/-1; text-align:left; } .eng .lbl { display:inline; margin-right:6px; } }
+  @media print { body { background:#fff; } .bar, .foot, #gate { display:none !important; } .row { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="gate" class="card">
+    <h2>駐場待命班表</h2>
+    <p class="sub" style="margin-top:0">請輸入查看密碼</p>
+    <form id="gateForm">
+      <input type="password" id="code" autocomplete="current-password" placeholder="查看密碼">
+      <div style="margin-top:12px"><button class="btn" id="gateBtn" type="submit">查看</button></div>
+      <div class="err" id="gateErr"></div>
+    </form>
+  </div>
+
+  <div id="app" class="hidden">
+    <h1 id="title">駐場待命班表</h1>
+    <div class="sub">開發團隊於駐場當天台灣時間 18:00–19:00 線上待命，有問題請直接在 Teams 聯絡當天的待命工程師。</div>
+    <div class="bar" id="bar"></div>
+    <div id="list"></div>
+    <div class="foot"><span id="updated"></span>　<button class="link" id="logout" type="button">登出</button></div>
+  </div>
+</div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbx_qFfq0DCmPZcjYGQpO4F_s_DvhmgKnIz8KUZA9wOjDzY14qyCoY_FIUBTihKYHXSp/exec';
+const LS = 'oncall_view_code';
+let rows = [], filter = '';
+const $ = (id) => document.getElementById(id);
+function store(v) { try { v == null ? localStorage.removeItem(LS) : localStorage.setItem(LS, v); } catch (e) {} }
+function load() { try { return localStorage.getItem(LS) || ''; } catch (e) { return ''; } }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+async function api(code) {
+  const qs = new URLSearchParams({ action: 'board', code, t: Date.now() }).toString();
+  const res = await fetch(API_URL + '?' + qs, { cache: 'no-store' });
+  if (!res.ok) throw new Error('連線失敗（' + res.status + '）');
+  return res.json();
+}
+
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = $('code').value.trim(); if (!code) return;
+  $('gateBtn').disabled = true; $('gateErr').textContent = '';
+  try {
+    const data = await api(code);
+    if (!data.ok) { $('gateErr').textContent = data.error || '密碼錯誤'; return; }
+    store(code); show(data);
+  } catch (err) { $('gateErr').textContent = err.message; }
+  finally { $('gateBtn').disabled = false; }
+});
+$('logout').addEventListener('click', () => { store(null); location.reload(); });
+
+function show(data) {
+  $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
+  rows = data.rows || [];
+  if (data.title) { const t = data.title.replace('排班表', '班表'); $('title').textContent = t; document.title = t; }
+  renderBar(); render();
+  $('updated').textContent = '最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+}
+
+function consultants() {
+  const set = [];
+  rows.forEach(r => String(r.consultant).split(/[,、]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!set.includes(n)) set.push(n); }));
+  return set;
+}
+
+function renderBar() {
+  const bar = $('bar'); bar.textContent = '';
+  const mk = (label, val) => {
+    const b = el('button', 'chip' + (filter === val ? ' on' : ''), label); b.type = 'button';
+    b.addEventListener('click', () => { filter = val; renderBar(); render(); });
+    bar.appendChild(b);
+  };
+  mk('全部', '');
+  consultants().forEach(n => mk(n, n));
+  bar.appendChild(el('span', 'spacer'));
+  const p = el('button', 'btn ghost', '列印'); p.type = 'button'; p.addEventListener('click', () => window.print());
+  bar.appendChild(p);
+}
+
+function weekLabel(s) {
+  const d = new Date(s.replace(/\//g, '-') + 'T00:00:00'); if (isNaN(d)) return '';
+  const mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const f = (x) => (x.getMonth() + 1) + '/' + x.getDate();
+  return f(mon) + ' – ' + f(sun);
+}
+
+function render() {
+  const list = $('list'); list.textContent = '';
+  const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+  let last = '';
+  rows.filter(r => !filter || String(r.consultant).includes(filter)).forEach(r => {
+    const wk = weekLabel(r.date);
+    if (wk && wk !== last) { list.appendChild(el('div', 'week', wk)); last = wk; }
+    const row = el('div', 'row' + (r.date === todayStr ? ' today' : ''));
+    const d = el('div', 'd'); d.appendChild(el('b', null, r.date.slice(5))); d.appendChild(el('span', null, '星期' + r.weekday + (r.date === todayStr ? '・今天' : ''))); row.appendChild(d);
+    const info = el('div'); info.appendChild(el('div', 'c', r.content)); info.appendChild(el('div', 'm', '顧問：' + r.consultant + '　待命：' + r.time)); row.appendChild(info);
+    const eng = el('div', 'eng'); eng.appendChild(el('span', 'lbl', '待命工程師'));
+    eng.appendChild(r.engineer ? el('span', 'name', r.engineer) : el('span', 'tbd', '安排中'));
+    row.appendChild(eng);
+    list.appendChild(row);
+  });
+}
+
+(async function init() {
+  const code = load(); if (!code) return;
+  try { const data = await api(code); if (data.ok) show(data); else store(null); }
+  catch (err) { $('gateErr').textContent = err.message; }
+})();
+</script>
+</body>
+</html>
