@@ -135,7 +135,8 @@ function toast(msg) {
 }
 
 async function api(payload) {
-  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) }); // text/plain，避免 CORS 預檢
+  const qs = new URLSearchParams(Object.assign({ t: Date.now() }, payload)).toString();
+  const res = await fetch(API_URL + '?' + qs, { method: 'GET', redirect: 'follow', cache: 'no-store' });
   if (!res.ok) throw new Error('連線失敗（' + res.status + '）');
   return res.json();
 }
