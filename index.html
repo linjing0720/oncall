@@ -88,7 +88,7 @@
   <!-- 登入 -->
   <div id="gate" class="card">
     <h2>駐場待命排班表</h2>
-    <p class="sub" style="margin-top:0">請輸入你的英文名字和團隊通關密碼</p>
+    <p class="sub" style="margin-top:0">請輸入你的英文名字和通關密碼</p>
     <form id="gateForm">
       <input type="text" id="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="英文名字" style="margin-bottom:10px">
       <input type="password" id="code" autocomplete="current-password" placeholder="通關密碼">
@@ -145,8 +145,11 @@ let state = { rows: [], engineers: [], maxPerPerson: 0, minPerPerson: 0, title: 
 let busy = false, timer = null;
 
 const $ = (id) => document.getElementById(id);
-function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
-function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+// 英文名字記在 localStorage；密碼只記在這個分頁（sessionStorage），關掉分頁就要重新輸入
+function box(k) { return k === LS_CODE ? sessionStorage : localStorage; }
+function store(k, v) { try { v == null ? box(k).removeItem(k) : box(k).setItem(k, v); } catch (e) {} }
+function load(k) { try { return box(k).getItem(k) || ''; } catch (e) { return ''; } }
+try { localStorage.removeItem(LS_CODE); } catch (e) {}  // 清掉舊版存在瀏覽器裡的密碼
 function cred() { return { code: load(LS_CODE), login: load(LS_LOGIN) }; }
 
 function toast(msg) {

@@ -67,8 +67,9 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbx_qFfq0DCmPZcjYGQpO4F_
 const LS = 'oncall_view_code';
 let rows = [], filter = '';
 const $ = (id) => document.getElementById(id);
-function store(v) { try { v == null ? localStorage.removeItem(LS) : localStorage.setItem(LS, v); } catch (e) {} }
-function load() { try { return localStorage.getItem(LS) || ''; } catch (e) { return ''; } }
+function store(v) { try { v == null ? sessionStorage.removeItem(LS) : sessionStorage.setItem(LS, v); } catch (e) {} }
+function load() { try { return sessionStorage.getItem(LS) || ''; } catch (e) { return ''; } }
+try { localStorage.removeItem(LS); } catch (e) {}
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 async function api(code) {
