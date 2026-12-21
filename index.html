@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>駐場待命排班表</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1f2430; --muted: #6b7280;
+    --line: #e5e7eb; --primary: #2f5bd3; --primary-weak: #e8eefc;
+    --open: #c2410c; --open-bg: #fff1e8; --mine: #047857; --mine-bg: #e7f6ef;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .hidden { display: none !important; }
+
+  /* 登入 */
+  #gate { max-width: 380px; margin: 60px auto; }
+  #gate h2 { margin: 0 0 12px; font-size: 18px; }
+  input, select, button { font: inherit; }
+  input[type=password], select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .btn { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--primary); background: var(--primary); color: #fff; cursor: pointer; white-space: nowrap; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: #fff; color: var(--primary); }
+  .btn.danger { background: #fff; color: #b91c1c; border-color: #f3c4c4; }
+  .err { color: #b91c1c; font-size: 13px; min-height: 20px; margin-top: 8px; }
+
+  /* 工具列 */
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar .who { flex: 1 1 220px; }
+  .bar label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 110px; }
+  .stat b { font-size: 22px; display: block; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .stat.warn b { color: var(--open); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); }
+  .chip.me { border-color: var(--mine); color: var(--mine); }
+  .toggle { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
+
+  /* 班表 */
+  .week { margin: 18px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .row { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; align-items: center;
+         background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
+  .row.open { border-left: 4px solid var(--open); }
+  .row.mine { border-left: 4px solid var(--mine); background: var(--mine-bg); }
+  .d b { font-size: 17px; display: block; }
+  .d span { font-size: 12px; color: var(--muted); }
+  .info .c { font-weight: 600; }
+  .info .m { font-size: 13px; color: var(--muted); }
+  .info .n { font-size: 12px; color: var(--open); margin-top: 2px; }
+  .act { text-align: right; }
+  .who-tag { display: inline-block; font-size: 14px; padding: 4px 10px; border-radius: 8px; background: var(--primary-weak); color: var(--primary); }
+  .open-tag { font-size: 13px; color: var(--open); margin-right: 8px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1f2430; color: #fff;
+           padding: 10px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .toast.show { opacity: .95; }
+  .foot { margin-top: 24px; font-size: 12px; color: var(--muted); }
+  .link { background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; font-size: 12px; }
+
+  @media (max-width: 560px) {
+    .row { grid-template-columns: 70px 1fr; }
+    .act { grid-column: 1 / -1; text-align: left; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 登入 -->
+  <div id="gate" class="card">
+    <h2>駐場待命排班表</h2>
+    <p class="sub" style="margin-top:0">請輸入團隊通關密碼</p>
+    <form id="gateForm">
+      <input type="password" id="code" autocomplete="current-password" placeholder="通關密碼">
+      <div style="margin-top:12px"><button class="btn" id="gateBtn" type="submit">進入</button></div>
+      <div class="err" id="gateErr"></div>
+    </form>
+  </div>
+
+  <!-- 主畫面 -->
+  <div id="app" class="hidden">
+    <h1 id="title">駐場待命排班表</h1>
+    <div class="sub">顧問駐場當天 18:00–19:00 線上待命（緊急問題才延長處理）。先認領先贏，要換班請先取消再由對方認領。</div>
+
+    <div class="bar">
+      <div class="who">
+        <label for="me">我是</label>
+        <select id="me"><option value="">— 請選擇你的名字 —</option></select>
+      </div>
+      <label class="toggle"><input type="checkbox" id="onlyOpen"> 只看未認領</label>
+      <button class="btn ghost" id="refresh" type="button">重新整理</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><span>待命天數</span></div>
+      <div class="stat warn"><b id="sOpen">0</b><span>尚未認領</span></div>
+      <div class="stat"><b id="sMine">0</b><span>我認領的</span></div>
+    </div>
+    <div class="chips" id="chips"></div>
+
+    <div id="list"></div>
+
+    <div class="foot">
+      <span id="updated"></span>　<button class="link" id="logout" type="button">登出</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ★ 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_URL_HERE';
+
+const LS_CODE = 'oncall_code', LS_NAME = 'oncall_name';
+let state = { rows: [], engineers: [], maxPerPerson: 0, title: '' };
+let busy = false;
+
+const $ = (id) => document.getElementById(id);
+function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+async function api(payload) {
+  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) }); // text/plain，避免 CORS 預檢
+  if (!res.ok) throw new Error('連線失敗（' + res.status + '）');
+  return res.json();
+}
+
+/* ---- 登入 ---- */
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const code = $('code').value.trim();
+  if (!code) return;
+  $('gateBtn').disabled = true; $('gateErr').textContent = '';
+  try {
+    const data = await api({ action: 'list', code });
+    if (!data.ok) { $('gateErr').textContent = data.error || '密碼錯誤'; return; }
+    store(LS_CODE, code);
+    enter(data);
+  } catch (err) {
+    $('gateErr').textContent = err.message;
+  } finally { $('gateBtn').disabled = false; }
+});
+
+$('logout').addEventListener('click', () => { store(LS_CODE, null); location.reload(); });
+
+function enter(data) {
+  $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
+  apply(data);
+  setInterval(() => { if (!document.hidden && !busy) refresh(true); }, 60000);
+}
+
+/* ---- 資料 ---- */
+async function refresh(silent) {
+  try {
+    const data = await api({ action: 'list', code: load(LS_CODE) });
+    if (!data.ok) { if (/通關碼/.test(data.error)) { store(LS_CODE, null); location.reload(); } else toast(data.error); return; }
+    apply(data);
+    if (!silent) toast('已更新');
+  } catch (err) { if (!silent) toast(err.message); }
+}
+
+function apply(data) {
+  state = { rows: data.rows || [], engineers: data.engineers || [], maxPerPerson: data.maxPerPerson || 0, title: data.title || '' };
+  if (state.title) { $('title').textContent = state.title; document.title = state.title; }
+  fillNames();
+  render();
+  $('updated').textContent = '最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+}
+
+function fillNames() {
+  const sel = $('me'), saved = sel.value || load(LS_NAME);
+  while (sel.options.length > 1) sel.remove(1);
+  state.engineers.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+  if (state.engineers.includes(saved)) sel.value = saved;
+}
+
+$('me').addEventListener('change', () => { store(LS_NAME, $('me').value); render(); });
+$('onlyOpen').addEventListener('change', render);
+$('refresh').addEventListener('click', () => refresh(false));
+
+/* ---- 畫面 ---- */
+function weekLabel(dateStr) {
+  const d = new Date(dateStr.replace(/\//g, '-') + 'T00:00:00');
+  if (isNaN(d)) return '';
+  const mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const f = (x) => (x.getMonth() + 1) + '/' + x.getDate();
+  return f(mon) + ' – ' + f(sun) + ' 這週';
+}
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function render() {
+  const me = $('me').value, onlyOpen = $('onlyOpen').checked;
+  const rows = state.rows;
+  const open = rows.filter(r => !r.engineer).length;
+  $('sTotal').textContent = rows.length;
+  $('sOpen').textContent = open;
+  $('sMine').textContent = me ? rows.filter(r => r.engineer === me).length : 0;
+
+  // 每人認領天數
+  const chips = $('chips'); chips.textContent = '';
+  state.engineers.forEach(n => {
+    const c = rows.filter(r => r.engineer === n).length;
+    chips.appendChild(el('span', 'chip' + (n === me ? ' me' : ''), n + '　' + c + ' 天'));
+  });
+
+  const list = $('list'); list.textContent = '';
+  let lastWeek = '';
+  const shown = rows.filter(r => !onlyOpen || !r.engineer);
+  if (!shown.length) list.appendChild(el('div', 'card', onlyOpen ? '全部都認領完了 🎉' : '目前沒有班次'));
+
+  shown.forEach(r => {
+    const wk = weekLabel(r.date);
+    if (wk && wk !== lastWeek) { list.appendChild(el('div', 'week', wk)); lastWeek = wk; }
+
+    const isMine = me && r.engineer === me;
+    const row = el('div', 'row' + (!r.engineer ? ' open' : '') + (isMine ? ' mine' : ''));
+
+    const d = el('div', 'd');
+    d.appendChild(el('b', null, r.date.slice(5)));
+    d.appendChild(el('span', null, '星期' + r.weekday));
+    row.appendChild(d);
+
+    const info = el('div', 'info');
+    info.appendChild(el('div', 'c', r.content));
+    info.appendChild(el('div', 'm', '顧問：' + r.consultant + '　待命：' + r.time));
+    if (r.note) info.appendChild(el('div', 'n', r.note));
+    row.appendChild(info);
+
+    const act = el('div', 'act');
+    if (!r.engineer) {
+      act.appendChild(el('span', 'open-tag', '尚未認領'));
+      const b = el('button', 'btn', '認領'); b.type = 'button';
+      b.disabled = !me;
+      b.title = me ? '' : '請先在上方選擇你的名字';
+      b.addEventListener('click', () => doAction('claim', r, b));
+      act.appendChild(b);
+    } else if (isMine) {
+      act.appendChild(el('span', 'who-tag', '我（' + r.engineer + '）'));
+      act.appendChild(document.createTextNode(' '));
+      const b = el('button', 'btn danger', '取消'); b.type = 'button';
+      b.addEventListener('click', () => {
+        if (confirm(r.date + ' 確定要取消認領嗎？')) doAction('release', r, b);
+      });
+      act.appendChild(b);
+    } else {
+      act.appendChild(el('span', 'who-tag', r.engineer));
+    }
+    row.appendChild(act);
+    list.appendChild(row);
+  });
+}
+
+async function doAction(action, r, btn) {
+  const me = $('me').value;
+  if (!me) { toast('請先選擇你的名字'); return; }
+  busy = true; btn.disabled = true; btn.textContent = '處理中…';
+  try {
+    const data = await api({ action, id: r.id, name: me, code: load(LS_CODE) });
+    if (!data.ok) { toast(data.error || '失敗了'); await refresh(true); return; }
+    apply(data);
+    toast(action === 'claim' ? '已認領 ' + r.date : '已取消 ' + r.date);
+  } catch (err) {
+    toast(err.message); render();
+  } finally { busy = false; }
+}
+
+/* ---- 啟動 ---- */
+(async function init() {
+  if (API_URL.startsWith('PASTE_')) { $('gateErr').textContent = '還沒設定 API_URL，請看 README 第 3 步'; return; }
+  const code = load(LS_CODE);
+  if (!code) return;
+  try {
+    const data = await api({ action: 'list', code });
+    if (data.ok) enter(data); else store(LS_CODE, null);
+  } catch (err) { $('gateErr').textContent = err.message; }
+})();
+</script>
+</body>
+</html>
